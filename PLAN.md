@@ -10,7 +10,7 @@ El usuario proporcionará:
 - La ruta al fichero CSV con el consumo de cada hora del mes, expresado en kWh.
 - La potencia contratada en P1 (punta) y P2 (valle), en kW, como datos de entrada solicitados.
 
-La aplicación leerá el CSV, descargará los precios horarios PVPC de ESIOS, asociará cada consumo con el precio de su intervalo y mostrará el coste de energía resultante.
+La aplicación leerá el CSV, descargará los precios horarios PVPC de ESIOS, asociará cada consumo con el precio de su intervalo y mostrará el coste de energía resultante. También ofrecerá un modo separado para consultar el último precio horario PVPC publicado para la hora actual.
 
 ## 2. Alcance
 
@@ -20,6 +20,7 @@ La aplicación leerá el CSV, descargará los precios horarios PVPC de ESIOS, as
 - Entrada por consola del mes, año, ruta al CSV y potencias contratadas P1/P2.
 - Lectura y validación de los consumos horarios del CSV.
 - Consulta de precios históricos PVPC de ESIOS para el periodo seleccionado.
+- Consulta opcional del último precio horario PVPC publicado para la hora actual (`--actual`), excluyendo precios futuros.
 - Cálculo del coste de energía mediante consumo horario por precio horario.
 - Presentación del consumo total y del coste de energía calculado.
 - Protección del token de ESIOS: no debe guardarse en el código ni imprimirse en consola.
@@ -96,12 +97,13 @@ La estructura debe ser proporcionada al tamaño del programa y mantener la fórm
 ### Fase 4: Integrar la API de ESIOS de forma segura
 
 1. Confirmar la documentación vigente de ESIOS, el endpoint, el indicador del PVPC y el formato de consulta por intervalo de fechas.
-2. Implementar la petición HTTP para descargar los precios horarios del mes seleccionado.
-3. Leer el token desde una variable de entorno, por ejemplo `ESIOS_TOKEN`.
-4. No incluir el token en el código, repositorio, archivos de ejemplo, mensajes de error ni logs.
-5. Gestionar errores HTTP, problemas de conexión, respuestas vacías o mal formadas y limitaciones de consulta.
-6. Normalizar los precios a un modelo interno, conservando el intervalo temporal y la unidad original.
-7. Verificar las unidades del indicador y convertir a euros por kWh cuando sea necesario; documentar la conversión.
+2. Implementar la petición HTTP para descargar los precios horarios del mes seleccionado y otra consulta para obtener los precios recientes.
+3. Para el modo de precio actual, seleccionar el intervalo más reciente con hora de inicio menor o igual al momento de la consulta; no mostrar como actual un precio futuro publicado por adelantado.
+4. Leer el token desde una variable de entorno, por ejemplo `ESIOS_TOKEN`.
+5. No incluir el token en el código, repositorio, archivos de ejemplo, mensajes de error ni logs.
+6. Gestionar errores HTTP, problemas de conexión, respuestas vacías o mal formadas y limitaciones de consulta.
+7. Normalizar los precios a un modelo interno, conservando el intervalo temporal y la unidad original.
+8. Verificar las unidades del indicador y convertir a euros por kWh cuando sea necesario; documentar la conversión.
 
 **Resultado:** consulta del PVPC del periodo seleccionado con errores comprensibles y credenciales protegidas.
 
@@ -125,7 +127,7 @@ Al finalizar:
 
 ### Fase 6: Presentar el resultado por consola
 
-El resumen incluirá:
+En modo de cálculo mensual, el resumen incluirá:
 
 - Mes y año consultados.
 - Ruta del CSV (sin exponer información sensible innecesaria).
@@ -135,7 +137,7 @@ El resumen incluirá:
 - Coste total de energía PVPC.
 - Avisos cuando haya datos parciales o limitaciones de ESIOS.
 
-El resultado se etiquetará como **coste de energía PVPC** y no como factura total. Los errores deberán explicar cómo corregir el problema, indicando el intervalo o fila afectada cuando proceda.
+El resultado se etiquetará como **coste de energía PVPC** y no como factura total. En modo `--actual`, se mostrará el último intervalo horario ya iniciado y disponible en ESIOS, su fecha/hora local y el precio en €/kWh, dejando claro que no es una cotización en tiempo real por segundo. Los errores deberán explicar cómo corregir el problema, indicando el intervalo o fila afectada cuando proceda.
 
 ### Fase 7: Pruebas
 
@@ -147,6 +149,7 @@ Añadir pruebas automatizadas para:
 - Validación de mes, año, fechas, consumos y potencias.
 - Detección de filas duplicadas y de intervalos sin consumo.
 - Asociación exacta de cada consumo con el intervalo PVPC correspondiente.
+- Selección del último precio ya iniciado, ignorando intervalos futuros que ESIOS pueda publicar por adelantado.
 - Cambios de hora de primavera y otoño en `Europe/Madrid`.
 - Respuestas vacías, errores y datos incompletos de ESIOS.
 - Garantía de que el token no aparece en logs o mensajes de error.
@@ -169,6 +172,7 @@ La primera versión se considerará lista cuando:
 - El usuario pueda indicar mes, año, ruta del CSV y potencias P1/P2.
 - El CSV se lea y valide con mensajes de error útiles.
 - Se obtengan de ESIOS los precios horarios correspondientes al periodo, sin exponer el token.
+- Se pueda consultar el último precio horario disponible para la hora actual, diferenciándolo de precios futuros publicados por adelantado.
 - Cada consumo se empareje con el precio del intervalo y zona horaria correctos.
 - El coste resultante sea la suma del consumo horario multiplicado por el PVPC horario correspondiente.
 - P1/P2 se acepten como datos informativos, pero no alteren el coste calculado.
