@@ -44,4 +44,12 @@ class CsvConsumptionReaderTest {
 
         assertThrows(IOException.class, () -> new CsvConsumptionReader().read(csv));
     }
+
+    @Test
+    void rejectsOffsetThatDoesNotMatchPeninsularTime() throws IOException {
+        Path csv = tempDir.resolve("offset-incorrecto.csv");
+        Files.writeString(csv, "datetime,consumption_kwh\n2026-10-02T01:00:00+01:00,1\n");
+
+        assertThrows(IOException.class, () -> new CsvConsumptionReader().read(csv));
+    }
 }

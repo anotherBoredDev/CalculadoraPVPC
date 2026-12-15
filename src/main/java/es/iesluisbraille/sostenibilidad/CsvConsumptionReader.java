@@ -59,7 +59,11 @@ public final class CsvConsumptionReader {
                 if (delimiter == ';' && consumptionText.contains(",") && !consumptionText.contains(".")) {
                     consumptionText = consumptionText.replace(',', '.');
                 }
-                var timestamp = OffsetDateTime.parse(timestampText).toInstant();
+                OffsetDateTime offsetTimestamp = OffsetDateTime.parse(timestampText);
+                if (!offsetTimestamp.getOffset().equals(offsetTimestamp.toInstant().atZone(BillingPeriod.ZONE).getOffset())) {
+                    throw new IllegalArgumentException("el offset no corresponde a la hora peninsular Europe/Madrid");
+                }
+                var timestamp = offsetTimestamp.toInstant();
                 BigDecimal consumption = new BigDecimal(consumptionText);
                 entries.add(new ConsumptionEntry(timestamp, consumption));
             } catch (DateTimeParseException | IllegalArgumentException exception) {

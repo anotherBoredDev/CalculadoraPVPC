@@ -43,10 +43,14 @@ public final class EsiosClient {
     }
 
     public Map<Instant, BigDecimal> fetchPricesEuroPerKwh(YearMonth month) throws IOException, InterruptedException {
-        Instant start = month.atDay(1).atStartOfDay(MonthConsumptionValidator.ZONE).toInstant();
-        Instant exclusiveEnd = month.plusMonths(1).atDay(1).atStartOfDay(MonthConsumptionValidator.ZONE).toInstant();
-        Instant inclusiveEnd = exclusiveEnd.minusSeconds(1);
-        String query = "start_date=" + encode(QUERY_DATE_FORMAT.format(start))
+        Instant start = month.atDay(1).atStartOfDay(BillingPeriod.ZONE).toInstant();
+        Instant endExclusive = month.plusMonths(1).atDay(1).atStartOfDay(BillingPeriod.ZONE).toInstant();
+        return fetchPricesEuroPerKwh(new BillingPeriod(start, endExclusive));
+    }
+
+    public Map<Instant, BigDecimal> fetchPricesEuroPerKwh(BillingPeriod period) throws IOException, InterruptedException {
+        Instant inclusiveEnd = period.endExclusive().minusSeconds(1);
+        String query = "start_date=" + encode(QUERY_DATE_FORMAT.format(period.startInclusive()))
                 + "&end_date=" + encode(QUERY_DATE_FORMAT.format(inclusiveEnd))
                 + "&geo_ids%5B%5D=" + PENINSULA_GEO_ID;
         return fetchPrices(query);

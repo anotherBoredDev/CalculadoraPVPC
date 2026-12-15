@@ -1,22 +1,33 @@
-# Calculadora de coste de energía PVPC
+# Estimador de factura eléctrica PVPC
 
-Aplicación Java de consola que multiplica el consumo de cada hora por el precio PVPC horario de ESIOS y suma el coste de energía de un mes. **No calcula una factura completa**: excluye término de potencia, impuestos, alquiler del contador y otros conceptos.
+Aplicación de consola Java 21 para estimar una factura residencial **PVPC 2.0TD de la Península** a partir del consumo horario de un CSV y precios PVPC de ESIOS. Calcula energía, potencia P1/P2, alquiler de contador (si se indica), impuesto eléctrico e IVA, y muestra el desglose.
 
-## Requisitos
+Es una estimación de los conceptos recurrentes acordados; excluye descuentos/beneficios y financiación del bono social, autoconsumo/excedentes, servicios adicionales y ajustes no recurrentes. La potencia se considera constante durante el periodo.
+
+## Requisitos y compilación
 
 - Java 21.
 - Maven 3.9 o posterior.
-- Token de acceso a la API de ESIOS para el modo real.
+- Token ESIOS para consultar precios reales.
 
-## Configurar el token
+Desde la raíz del proyecto:
 
-En la raíz del proyecto hay un fichero `.env.example`. Cópialo como `.env` y sustituye el valor de `ESIOS_TOKEN`:
+```powershell
+mvn test
+mvn package
+```
+
+El JAR se genera en `target/CalculadoraPvpc-1.0-SNAPSHOT.jar`.
+
+## Token de ESIOS
+
+Copia `.env.example` como `.env` en la raíz del proyecto y sustituye el valor de `ESIOS_TOKEN`:
 
 ```text
 ESIOS_TOKEN=pega_aqui_tu_token
 ```
 
-La aplicación busca primero la variable de entorno `ESIOS_TOKEN` y después el fichero `.env` del directorio desde el que se ejecuta. `.env` está excluido de Git; no compartas ni publiques el token.
+La aplicación busca primero la variable de entorno `ESIOS_TOKEN` y después `.env` en el directorio desde el que se ejecuta. `.env` está excluido de Git; no compartas ni publiques el token.
 
 En PowerShell también puede configurarse para la sesión actual:
 
@@ -24,47 +35,62 @@ En PowerShell también puede configurarse para la sesión actual:
 $env:ESIOS_TOKEN = "pega_aqui_tu_token"
 ```
 
-## Formato del CSV
+## Formato del CSV de consumo
 
-El fichero debe tener un registro por cada hora del mes. El timestamp debe incluir el offset de zona horaria para distinguir las horas repetidas durante el cambio horario:
+El CSV define por sí mismo el periodo facturado: no se pide mes ni fechas de inicio/fin. La primera fila comienza el periodo y el intervalo termina una hora después del timestamp de la última fila.
+
+Cada timestamp debe ser el **inicio** de una hora, incluir el offset de Península (`+01:00` o `+02:00`) y estar ordenado en secuencia continua. Así se puede distinguir la hora repetida durante el cambio horario:
 
 ```csv
 datetime,consumption_kwh
-2026-10-02T00:00:00+02:00,0.35
-2026-10-02T01:00:00+02:00,0.42
-2026-10-02T02:00:00+02:00,0.18
+2026-10-25T00:00:00+02:00,0.35
+2026-10-25T01:00:00+02:00,0.42
+2026-10-25T02:00:00+02:00,0.18
+2026-10-25T02:00:00+01:00,0.21
+2026-10-25T03:00:00+01:00,0.19
 ```
 
-También se aceptan los encabezados `fecha_hora,consumo_kwh` y CSV separado por punto y coma con coma decimal, por ejemplo `2026-10-02T00:00:00+02:00;0,35`. Los valores de consumo deben ser no negativos y estar expresados en kWh por intervalo horario. Se validará que estén presentes todos los intervalos del mes elegido.
+Se aceptan también los encabezados `fecha_hora,consumo_kwh` y CSV separado por punto y coma con coma decimal, por ejemplo `2026-10-25T00:00:00+02:00;0,35`. Los consumos son kWh por intervalo horario, deben ser no negativos y el fichero debe contener todos los intervalos consecutivos. Un CSV desordenado, incompleto, con offset incorrecto o con datos inválidos se rechaza con un error.
 
-## Ejecutar
-
-Desde la raíz del proyecto:
+## Ejecutar un cálculo de factura
 
 ```powershell
-mvn test
-mvn package
 java -jar target/CalculadoraPvpc-1.0-SNAPSHOT.jar
 ```
 
-La aplicación pedirá el mes (`AAAA-MM`), la ruta al CSV y las potencias contratadas P1/P2. Estas dos últimas se muestran como datos informativos y **no intervienen** en el coste de energía calculado.
+La aplicación pide:
 
-Para consultar el último precio horario PVPC publicado para la hora actual, ejecuta:
+1. Ruta al CSV.
+2. Potencia contratada P1 y P2, en kW (hasta 10 kW por periodo para PVPC).
+3. Si el contador está alquilado.
+4. Si está alquilado, el importe real de alquiler en **€/día antes de impuestos**.
+5. Fecha de emisión de la factura (`AAAA-MM-DD`), usada para elegir los tipos fiscales.
+
+El resultado desglosa energía, potencia P1/P2, alquiler, impuesto eléctrico, IVA y total. Junto al fichero de entrada crea un CSV `*-detalle.csv` con fecha/hora, consumo, precio PVPC y coste horario. Si ese nombre ya existe, el programa conserva el fichero y elige otro sufijo.
+
+## Tarifas y fuentes
+
+- El término horario de energía se consulta en ESIOS, indicador 1001, geo Península 8741. ESIOS lo publica en €/MWh; se convierte a €/kWh dividiendo por 1000.
+- Las tarifas oficiales del término de potencia están versionadas en `src/main/resources/power-rates.csv` y tienen vigencia para 2025 y 2026. Incluyen peajes, cargos y el margen fijo PVPC de P1. Para fechas fuera de esos periodos el programa falla explícitamente; no extrapola tarifas.
+- Los tipos del impuesto eléctrico e IVA están versionados por fecha de emisión en `src/main/resources/tax-rates.csv` (2025 y 2026). Los valores fiscales pueden cambiar por normativa y deben actualizarse con las fuentes oficiales.
+- Referencias principales: [ESIOS](https://api.esios.ree.es/indicators/1001), [Resolución CNMC 2025 (BOE-A-2024-26218)](https://www.boe.es/buscar/doc.php?id=BOE-A-2024-26218), [Orden TED/1487/2024 (cargos 2025)](https://www.boe.es/buscar/doc.php?id=BOE-A-2024-27289), [Resolución CNMC 2026 (BOE-A-2025-26348)](https://www.boe.es/buscar/doc.php?id=BOE-A-2025-26348), [Orden TED/1524/2025 (cargos 2026)](https://www.boe.es/buscar/doc.php?id=BOE-A-2025-26705), [AEAT—Impuesto eléctrico](https://sede.agenciatributaria.gob.es/Sede/impuestos-especiales-medioambientales/impuesto-especial-sobre-electricidad.html), [Ley 38/1992](https://www.boe.es/buscar/act.php?id=BOE-A-1992-28741) y [Ley 37/1992](https://www.boe.es/buscar/act.php?id=BOE-A-1992-28740).
+
+El impuesto eléctrico se calcula sobre energía y potencia (con su mínimo legal por MWh); no incluye el alquiler del contador. El IVA se aplica también al impuesto eléctrico y al alquiler. Se redondean los conceptos monetarios a céntimos.
+
+## Modos adicionales
+
+Consulta el último precio horario PVPC publicado para la hora actual (necesita token):
 
 ```powershell
 java -jar target/CalculadoraPvpc-1.0-SNAPSHOT.jar --actual
 ```
 
-El precio PVPC es horario: se muestra el último intervalo publicado disponible, no una cotización en tiempo real por segundo.
+Es un precio horario ya publicado, no una cotización en tiempo real por segundo.
 
-El programa consulta el indicador ESIOS 1001, filtrado para la península (geo_id 8741). ESIOS publica ese precio en €/MWh; la aplicación convierte el valor a €/kWh dividiéndolo por 1000 antes de multiplicarlo por el consumo.
-
-## Modo de demostración
-
-Para probar el flujo sin un token ni conexión a ESIOS:
+Prueba todo el flujo de cálculo sin token ni conexión a ESIOS:
 
 ```powershell
 java -jar target/CalculadoraPvpc-1.0-SNAPSHOT.jar --demo
 ```
 
-El modo demo usa precios inventados según la hora del día. El resultado se marca en pantalla y **no debe interpretarse como PVPC real**.
+El modo demo usa precios horarios inventados, pero conserva las tarifas de potencia e impuestos versionados. El programa lo advierte; el importe demo **no es una factura ni un precio PVPC real**.

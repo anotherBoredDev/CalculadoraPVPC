@@ -1,0 +1,8 @@
+# Tasas fiscales Península para suministro doméstico PVPC 2.0TD.
+# VAT reducido en mar-may 2026 aplicable a contratos domésticos de hasta 10 kW.
+# Fuentes: Ley 38/1992 art. 99; Ley 37/1992 art. 90; RDL 7/2026 y AEAT (medidas fiscales 2026).
+valid_from,valid_to,iee_rate,vat_rate,iee_minimum_eur_per_mwh
+2025-01-01,2025-12-31,0.0511269632,0.21,1.0
+2026-01-01,2026-03-21,0.0511269632,0.21,1.0
+2026-03-22,2026-05-31,0.005,0.10,1.0
+2026-06-01,2026-12-31,0.0511269632,0.21,1.0

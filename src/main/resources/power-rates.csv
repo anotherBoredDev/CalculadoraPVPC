@@ -1,0 +1,7 @@
+# Tarifas PVPC 2.0TD Península, euros por kW y año, antes de impuestos.
+# P1 = peajes + cargos + margen fijo PVPC (3.113 €/kW/año); P2 = peajes + cargos.
+# Fuentes BOE: CNMC Resolución BOE-A-2024-26218 + Orden TED/1487/2024 para 2025;
+# CNMC Resolución BOE-A-2025-26348 + Orden TED/1524/2025 para 2026.
+valid_from,valid_to,p1_eur_kw_year,p2_eur_kw_year
+2025-01-01,2025-12-31,30.043550,0.697588
+2026-01-01,2026-12-31,30.817413,0.725423
