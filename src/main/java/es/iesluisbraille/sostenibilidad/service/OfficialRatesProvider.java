@@ -1,5 +1,9 @@
 package es.iesluisbraille.sostenibilidad.service;
 
+import es.iesluisbraille.sostenibilidad.model.PowerRate;
+import es.iesluisbraille.sostenibilidad.model.TaxRate;
+import es.iesluisbraille.sostenibilidad.model.VersionedRate;
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -10,51 +14,69 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Function;
 
-/** Loads versioned, official-source rates packaged with the application. */
-public final class OfficialRatesProvider {
-    private final List<PowerRate> powerRates;
-    private final List<TaxRate> taxRates;
+/** Tarifas y tipos oficiales versionados, empaquetados con la aplicación. */
+public final class OfficialRatesProvider implements RatesProvider {
+    private static final String POWER_RATES_RESOURCE = "/power-rates.csv";
+    private static final String TAX_RATES_RESOURCE = "/tax-rates.csv";
+    private static final String POWER_TABLE = "de potencia";
+    private static final String TAX_TABLE = "fiscal";
 
-    public OfficialRatesProvider() throws IOException {
-        powerRates = loadPowerRates();
-        taxRates = loadTaxRates();
-    }
+    private final RatesHolder<PowerRate> powerRates = new RatesHolder<>();
+    private final RatesHolder<TaxRate> taxRates = new RatesHolder<>();
 
+    @Override
     public PowerRate powerRateFor(LocalDate date) throws IOException {
-        return powerRates.stream()
+        return load(powerRates, POWER_RATES_RESOURCE, 4, OfficialRatesProvider::parsePowerRate, POWER_TABLE).stream()
                 .filter(rate -> rate.appliesOn(date))
                 .findFirst()
                 .orElseThrow(() -> new IOException("No hay tarifa oficial de potencia configurada para " + date + ". No se extrapola una tarifa de otro periodo."));
     }
 
-    public TaxRate taxRateFor(LocalDate invoiceDate) throws IOException {
-        return taxRates.stream()
-                .filter(rate -> rate.appliesOn(invoiceDate))
+    @Override
+    public TaxRate taxRateFor(LocalDate issueDate) throws IOException {
+        return load(taxRates, TAX_RATES_RESOURCE, 5, OfficialRatesProvider::parseTaxRate, TAX_TABLE).stream()
+                .filter(rate -> rate.appliesOn(issueDate))
                 .findFirst()
-                .orElseThrow(() -> new IOException("No hay tipos fiscales configurados para la fecha de emisión " + invoiceDate + "."));
+                .orElseThrow(() -> new IOException("No hay tipos fiscales configurados para la fecha de emisión " + issueDate + "."));
     }
 
-    private static List<PowerRate> loadPowerRates() throws IOException {
-        List<PowerRate> rates = new ArrayList<>();
-        for (String[] row : readCsv("/power-rates.csv", 4)) {
-            rates.add(new PowerRate(LocalDate.parse(row[0]), LocalDate.parse(row[1]),
-                    new BigDecimal(row[2]), new BigDecimal(row[3])));
+    private static <T extends VersionedRate> List<T> load(RatesHolder<T> holder, String resource, int columns,
+                                                          Function<String[], T> parser, String tableName) throws IOException {
+        List<T> loaded = holder.value;
+        if (loaded == null) {
+            synchronized (holder) {
+                loaded = holder.value;
+                if (loaded == null) {
+                    loaded = loadRates(resource, columns, parser, tableName);
+                    holder.value = loaded;
+                }
+            }
         }
-        rates.sort(Comparator.comparing(PowerRate::validFrom));
-        ensureNonOverlappingPowerRates(rates);
+        return loaded;
+    }
+
+    private static <T extends VersionedRate> List<T> loadRates(String resource, int columns,
+                                                               Function<String[], T> parser, String tableName)
+            throws IOException {
+        List<T> rates = new ArrayList<>();
+        for (String[] row : readCsv(resource, columns)) {
+            rates.add(parser.apply(row));
+        }
+        rates.sort(Comparator.comparing(VersionedRate::validFrom));
+        validateNonOverlapping(rates, tableName);
         return List.copyOf(rates);
     }
 
-    private static List<TaxRate> loadTaxRates() throws IOException {
-        List<TaxRate> rates = new ArrayList<>();
-        for (String[] row : readCsv("/tax-rates.csv", 5)) {
-            rates.add(new TaxRate(LocalDate.parse(row[0]), LocalDate.parse(row[1]),
-                    new BigDecimal(row[2]), new BigDecimal(row[3]), new BigDecimal(row[4])));
-        }
-        rates.sort(Comparator.comparing(TaxRate::validFrom));
-        ensureNonOverlappingTaxRates(rates);
-        return List.copyOf(rates);
+    private static PowerRate parsePowerRate(String[] row) {
+        return new PowerRate(LocalDate.parse(row[0]), LocalDate.parse(row[1]),
+                new BigDecimal(row[2]), new BigDecimal(row[3]));
+    }
+
+    private static TaxRate parseTaxRate(String[] row) {
+        return new TaxRate(LocalDate.parse(row[0]), LocalDate.parse(row[1]),
+                new BigDecimal(row[2]), new BigDecimal(row[3]), new BigDecimal(row[4]));
     }
 
     private static List<String[]> readCsv(String resource, int columns) throws IOException {
@@ -87,42 +109,15 @@ public final class OfficialRatesProvider {
         return rows;
     }
 
-    private static void ensureNonOverlappingPowerRates(List<PowerRate> rates) throws IOException {
-        for (int i = 0; i < rates.size(); i++) {
-            PowerRate current = rates.get(i);
-            if (current.validTo().isBefore(current.validFrom()) || current.p1EuroPerKwYear().signum() < 0 || current.p2EuroPerKwYear().signum() < 0) {
-                throw new IOException("La tabla de potencia contiene un intervalo o importe no válido.");
-            }
-            if (i > 0 && !rates.get(i - 1).validTo().isBefore(current.validFrom())) {
-                throw new IOException("La tabla de potencia contiene vigencias solapadas.");
+    private static <T extends VersionedRate> void validateNonOverlapping(List<T> rates, String tableName) throws IOException {
+        for (int i = 1; i < rates.size(); i++) {
+            if (!rates.get(i - 1).validTo().isBefore(rates.get(i).validFrom())) {
+                throw new IOException("La tabla " + tableName + " contiene vigencias solapadas.");
             }
         }
     }
 
-    private static void ensureNonOverlappingTaxRates(List<TaxRate> rates) throws IOException {
-        for (int i = 0; i < rates.size(); i++) {
-            TaxRate current = rates.get(i);
-            if (current.validTo().isBefore(current.validFrom()) || current.ieeRate().signum() < 0
-                    || current.vatRate().signum() < 0 || current.ieeMinimumEuroPerMwh().signum() < 0) {
-                throw new IOException("La tabla fiscal contiene un intervalo o importe no válido.");
-            }
-            if (i > 0 && !rates.get(i - 1).validTo().isBefore(current.validFrom())) {
-                throw new IOException("La tabla fiscal contiene vigencias solapadas.");
-            }
-        }
-    }
-
-    public record PowerRate(LocalDate validFrom, LocalDate validTo,
-                             BigDecimal p1EuroPerKwYear, BigDecimal p2EuroPerKwYear) {
-        private boolean appliesOn(LocalDate date) {
-            return !date.isBefore(validFrom) && !date.isAfter(validTo);
-        }
-    }
-
-    public record TaxRate(LocalDate validFrom, LocalDate validTo,
-                          BigDecimal ieeRate, BigDecimal vatRate, BigDecimal ieeMinimumEuroPerMwh) {
-        private boolean appliesOn(LocalDate date) {
-            return !date.isBefore(validFrom) && !date.isAfter(validTo);
-        }
+    private static final class RatesHolder<T> {
+        private volatile List<T> value;
     }
 }

@@ -14,7 +14,7 @@ public class PvpcGuiApp extends Application {
     @Override
     public void start(Stage stage) {
         PvpcGuiView view = new PvpcGuiView();
-        GuiController controller = new GuiController(view);
+        GuiController controller = AppDependencies.createGuiController(view);
         view.show(stage);
         controller.initialize(stage);
     }

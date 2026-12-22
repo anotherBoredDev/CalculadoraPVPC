@@ -1,16 +1,16 @@
 package es.iesluisbraille.sostenibilidad.infrastructure;
 
+import es.iesluisbraille.sostenibilidad.service.TokenProvider;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 
-public final class EsiosTokenProvider {
-    private EsiosTokenProvider() {
-    }
-
-    public static String loadToken() throws IOException {
+public final class EsiosTokenProvider implements TokenProvider {
+    @Override
+    public String loadToken() throws IOException {
         String environmentToken = System.getenv("ESIOS_TOKEN");
         if (environmentToken != null && !environmentToken.isBlank()) {
             return environmentToken.trim();

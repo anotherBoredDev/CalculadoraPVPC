@@ -2,6 +2,7 @@ package es.iesluisbraille.sostenibilidad.infrastructure;
 
 import es.iesluisbraille.sostenibilidad.model.BillBreakdown;
 import es.iesluisbraille.sostenibilidad.model.BillingPeriod;
+import es.iesluisbraille.sostenibilidad.service.HourlyDetailWriter;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -11,9 +12,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.format.DateTimeFormatter;
 
-public final class HourlyDetailCsvWriter {
+public final class HourlyDetailCsvWriter implements HourlyDetailWriter {
     private static final DateTimeFormatter TIMESTAMP_FORMAT = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
 
+    @Override
     public Path writeNextToInput(Path inputCsv, BillBreakdown breakdown) throws IOException {
         Path directory = inputCsv.toAbsolutePath().getParent();
         String filename = inputCsv.getFileName().toString();

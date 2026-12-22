@@ -1,58 +1,60 @@
 package es.iesluisbraille.sostenibilidad.service;
 
-import es.iesluisbraille.sostenibilidad.infrastructure.CsvBillingPeriodValidator;
-import es.iesluisbraille.sostenibilidad.infrastructure.CsvConsumptionReader;
-import es.iesluisbraille.sostenibilidad.infrastructure.EsiosClient;
-import es.iesluisbraille.sostenibilidad.infrastructure.EsiosTokenProvider;
-import es.iesluisbraille.sostenibilidad.infrastructure.HourlyDetailCsvWriter;
 import es.iesluisbraille.sostenibilidad.model.BillBreakdown;
+import es.iesluisbraille.sostenibilidad.model.BillCalculationRequest;
 import es.iesluisbraille.sostenibilidad.model.BillingPeriod;
 import es.iesluisbraille.sostenibilidad.model.CalculationResult;
 import es.iesluisbraille.sostenibilidad.model.ConsumptionEntry;
+import es.iesluisbraille.sostenibilidad.model.LatestPublishedPrice;
 
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Path;
-import java.time.LocalDate;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
+/** Caso de uso compartido por la consola y la GUI para estimar facturas y consultar precios. */
 public class BillEstimationService {
-    private final CsvConsumptionReader csvReader;
-    private final CsvBillingPeriodValidator periodValidator;
-    private final DemoPriceProvider demoPriceProvider;
-    private final HourlyDetailCsvWriter detailWriter;
+    private final ConsumptionReader consumptionReader;
+    private final BillingPeriodValidator periodValidator;
+    private final PvpcPriceProvider demoPriceProvider;
+    private final PvpcPriceProvider realPriceProvider;
+    private final LatestPriceProvider latestPriceProvider;
+    private final BillCalculator billCalculator;
+    private final HourlyDetailWriter detailWriter;
 
-    public BillEstimationService() {
-        this(new CsvConsumptionReader(), new CsvBillingPeriodValidator(), new DemoPriceProvider(), new HourlyDetailCsvWriter());
+    public BillEstimationService(ConsumptionReader consumptionReader,
+                                 BillingPeriodValidator periodValidator,
+                                 PvpcPriceProvider demoPriceProvider,
+                                 PvpcPriceProvider realPriceProvider,
+                                 LatestPriceProvider latestPriceProvider,
+                                 RatesProvider ratesProvider,
+                                 HourlyDetailWriter detailWriter) {
+        this.consumptionReader = Objects.requireNonNull(consumptionReader, "consumptionReader");
+        this.periodValidator = Objects.requireNonNull(periodValidator, "periodValidator");
+        this.demoPriceProvider = Objects.requireNonNull(demoPriceProvider, "demoPriceProvider");
+        this.realPriceProvider = Objects.requireNonNull(realPriceProvider, "realPriceProvider");
+        this.latestPriceProvider = Objects.requireNonNull(latestPriceProvider, "latestPriceProvider");
+        this.billCalculator = new BillCalculator(Objects.requireNonNull(ratesProvider, "ratesProvider"));
+        this.detailWriter = Objects.requireNonNull(detailWriter, "detailWriter");
     }
 
-    public BillEstimationService(CsvConsumptionReader csvReader,
-                                 CsvBillingPeriodValidator periodValidator,
-                                 DemoPriceProvider demoPriceProvider,
-                                 HourlyDetailCsvWriter detailWriter) {
-        this.csvReader = csvReader;
-        this.periodValidator = periodValidator;
-        this.demoPriceProvider = demoPriceProvider;
-        this.detailWriter = detailWriter;
-    }
-
-    public CalculationResult calculateBill(Path csvPath, BigDecimal powerP1, BigDecimal powerP2,
-                                           boolean meterRented, BigDecimal meterRentalDaily,
-                                           LocalDate invoiceDate, boolean demoMode) throws IOException, InterruptedException {
-        List<ConsumptionEntry> consumptions = csvReader.read(csvPath);
+    public CalculationResult calculateBill(BillCalculationRequest request) throws IOException, InterruptedException {
+        List<ConsumptionEntry> consumptions = consumptionReader.read(request.csvPath());
         BillingPeriod period = periodValidator.validate(consumptions);
-        Map<java.time.Instant, BigDecimal> prices = demoMode
-                ? demoPriceProvider.pricesFor(period)
-                : new EsiosClient(EsiosTokenProvider.loadToken()).fetchPricesEuroPerKwh(period);
+        PvpcPriceProvider priceProvider = request.pricingMode().isDemo() ? demoPriceProvider : realPriceProvider;
+        Map<Instant, BigDecimal> prices = priceProvider.pricesFor(period);
 
-        BillBreakdown bill = new BillCalculator(new OfficialRatesProvider()).calculate(period, consumptions, prices,
-                powerP1, powerP2, invoiceDate, meterRented ? meterRentalDaily : null);
-        Path detailPath = detailWriter.writeNextToInput(csvPath, bill);
-        return new CalculationResult(bill, detailPath, demoMode);
+        BillBreakdown bill = billCalculator.calculate(period, consumptions, prices,
+                request.powerP1Kw(), request.powerP2Kw(), request.issueDate(),
+                request.meterRented() ? request.meterRentalDailyEuro() : null);
+        Path detailPath = detailWriter.writeNextToInput(request.csvPath(), bill);
+        return new CalculationResult(bill, detailPath, request.pricingMode());
     }
 
-    public EsiosClient.HourlyPrice fetchLatestAvailablePrice() throws IOException, InterruptedException {
-        return new EsiosClient(EsiosTokenProvider.loadToken()).fetchLatestAvailablePrice();
+    public LatestPublishedPrice fetchLatestAvailablePrice() throws IOException, InterruptedException {
+        return latestPriceProvider.fetchLatestPublishedPrice();
     }
 }

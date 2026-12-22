@@ -3,6 +3,8 @@ package es.iesluisbraille.sostenibilidad.app;
 import es.iesluisbraille.sostenibilidad.controller.console.ConsoleController;
 import es.iesluisbraille.sostenibilidad.model.BillBreakdown;
 import es.iesluisbraille.sostenibilidad.model.BillingPeriod;
+import es.iesluisbraille.sostenibilidad.model.PricingMode;
+import es.iesluisbraille.sostenibilidad.view.console.ConsoleView;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -37,7 +39,8 @@ class DemoConsoleFlowTest {
 
         try (Scanner scanner = new Scanner(input)) {
             System.setOut(new PrintStream(output, true, StandardCharsets.UTF_8));
-            BillBreakdown bill = new ConsoleController().runBillFlow(scanner, true);
+            BillBreakdown bill = new ConsoleController(AppDependencies.createService(), new ConsoleView())
+                    .runBillFlow(scanner, PricingMode.DEMO_FICTICIO);
             assertTrue(bill.totalEuro().signum() > 0);
         } finally {
             System.setOut(originalOut);

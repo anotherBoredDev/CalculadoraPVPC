@@ -1,0 +1,5 @@
+# Puertos pragmáticos y composición manual sin framework de DI
+
+La aplicación empaquetada para Windows no incorpora un contenedor de dependencias ni una arquitectura hexagonal completa: las interfaces de los puertos viven junto a los casos de uso en `service`, los adaptadores concretos en `infrastructure` y `app.AppDependencies` compone las implementaciones de producción en un único punto, inyectándolas por constructor en los controladores.
+
+Elegimos esta forma porque el alcance es una aplicación de escritorio/consola con un solo caso de uso principal y distribución como JAR autocontenido: las interfaces aportan inversión de dependencias y permiten probar la lógica con fakes en memoria, mientras que la composición manual mantiene cero dependencias externas y hace explícito el arranque. Se descartaron un framework de DI (coste de dependencias y configuración sin beneficio proporcional) y una capa de puertos/adaptadores separada para cada detalle de UI (indirección extra sobre clases pequeñas y estables).

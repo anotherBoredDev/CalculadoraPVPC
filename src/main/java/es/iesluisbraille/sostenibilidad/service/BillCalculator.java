@@ -3,41 +3,66 @@ package es.iesluisbraille.sostenibilidad.service;
 import es.iesluisbraille.sostenibilidad.model.BillBreakdown;
 import es.iesluisbraille.sostenibilidad.model.BillingPeriod;
 import es.iesluisbraille.sostenibilidad.model.ConsumptionEntry;
+import es.iesluisbraille.sostenibilidad.model.PowerRate;
+import es.iesluisbraille.sostenibilidad.model.TaxRate;
 
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 public final class BillCalculator {
     private static final BigDecimal MAX_PVPC_POWER_KW = BigDecimal.TEN;
     private static final BigDecimal ONE_THOUSAND = BigDecimal.valueOf(1000);
+    private static final int DIVISION_SCALE = 12;
+    private static final int MONEY_SCALE = 2;
 
-    private final OfficialRatesProvider ratesProvider;
+    private final RatesProvider ratesProvider;
 
-    public BillCalculator(OfficialRatesProvider ratesProvider) {
-        this.ratesProvider = ratesProvider;
+    public BillCalculator(RatesProvider ratesProvider) {
+        this.ratesProvider = Objects.requireNonNull(ratesProvider, "ratesProvider");
     }
 
     public BillBreakdown calculate(BillingPeriod period,
                                    List<ConsumptionEntry> consumptions,
-                                   Map<java.time.Instant, BigDecimal> pricesEuroPerKwh,
+                                   Map<Instant, BigDecimal> pricesEuroPerKwh,
                                    BigDecimal powerP1Kw,
                                    BigDecimal powerP2Kw,
-                                   LocalDate invoiceDate,
+                                   LocalDate issueDate,
                                    BigDecimal meterRentalEuroPerDay) throws IOException {
         validatePower(powerP1Kw, "P1");
         validatePower(powerP2Kw, "P2");
-        if (invoiceDate == null) {
+        if (issueDate == null) {
             throw new IllegalArgumentException("La fecha de emisión de la factura es obligatoria.");
         }
         if (meterRentalEuroPerDay != null && meterRentalEuroPerDay.signum() < 0) {
             throw new IllegalArgumentException("El alquiler diario del contador debe ser no negativo.");
         }
 
+        EnergyTotals energyTotals = calculateEnergy(consumptions, pricesEuroPerKwh);
+        long days = period.billingDays();
+        BigDecimal powerP1 = calculatePowerTerm(period.localStartDate(), days, powerP1Kw, true);
+        BigDecimal powerP2 = calculatePowerTerm(period.localStartDate(), days, powerP2Kw, false);
+        BigDecimal rental = meterRentalEuroPerDay == null
+                ? BigDecimal.ZERO
+                : money(meterRentalEuroPerDay.multiply(BigDecimal.valueOf(days)));
+
+        TaxTotals taxes = calculateTaxes(issueDate, energyTotals, powerP1, powerP2, rental);
+        BigDecimal total = energyTotals.euro().add(powerP1).add(powerP2).add(rental)
+                .add(taxes.iee()).add(taxes.vat());
+
+        return new BillBreakdown(period, issueDate, days, energyTotals.kwh(), energyTotals.euro(),
+                powerP1, powerP2, rental, taxes.iee(), taxes.ieeRate(), taxes.vat(), taxes.vatRate(),
+                total, List.copyOf(energyTotals.hourlyLines()));
+    }
+
+    private EnergyTotals calculateEnergy(List<ConsumptionEntry> consumptions,
+                                         Map<Instant, BigDecimal> pricesEuroPerKwh) {
         BigDecimal totalKwh = BigDecimal.ZERO;
         BigDecimal rawEnergyCost = BigDecimal.ZERO;
         List<BillBreakdown.HourlyLine> hourlyLines = new ArrayList<>();
@@ -51,38 +76,31 @@ public final class BillCalculator {
             rawEnergyCost = rawEnergyCost.add(cost);
             hourlyLines.add(new BillBreakdown.HourlyLine(consumption.timestamp(), consumption.kilowattHours(), price, cost));
         }
+        return new EnergyTotals(totalKwh, money(rawEnergyCost), hourlyLines);
+    }
 
-        BigDecimal energy = money(rawEnergyCost);
-        BigDecimal powerP1 = BigDecimal.ZERO;
-        BigDecimal powerP2 = BigDecimal.ZERO;
-        LocalDate billingDay = period.localStartDate();
-        long days = period.billingDays();
+    private BigDecimal calculatePowerTerm(LocalDate billingStart, long days, BigDecimal powerKw, boolean p1) throws IOException {
+        BigDecimal accumulated = BigDecimal.ZERO;
         for (long day = 0; day < days; day++) {
-            LocalDate applicableDate = billingDay.plusDays(day);
-            OfficialRatesProvider.PowerRate rate = ratesProvider.powerRateFor(applicableDate);
+            LocalDate applicableDate = billingStart.plusDays(day);
+            PowerRate rate = ratesProvider.powerRateFor(applicableDate);
+            BigDecimal yearlyRate = p1 ? rate.p1EuroPerKwYear() : rate.p2EuroPerKwYear();
             BigDecimal divisor = BigDecimal.valueOf(applicableDate.lengthOfYear());
-            powerP1 = powerP1.add(powerP1Kw.multiply(rate.p1EuroPerKwYear()).divide(divisor, 12, RoundingMode.HALF_UP));
-            powerP2 = powerP2.add(powerP2Kw.multiply(rate.p2EuroPerKwYear()).divide(divisor, 12, RoundingMode.HALF_UP));
+            accumulated = accumulated.add(powerKw.multiply(yearlyRate).divide(divisor, DIVISION_SCALE, RoundingMode.HALF_UP));
         }
-        powerP1 = money(powerP1);
-        powerP2 = money(powerP2);
+        return money(accumulated);
+    }
 
-        BigDecimal rental = meterRentalEuroPerDay == null
-                ? BigDecimal.ZERO
-                : money(meterRentalEuroPerDay.multiply(BigDecimal.valueOf(days)));
-
-        OfficialRatesProvider.TaxRate taxRate = ratesProvider.taxRateFor(invoiceDate);
-        BigDecimal ieeBase = energy.add(powerP1).add(powerP2);
-        BigDecimal calculatedIee = ieeBase.multiply(taxRate.ieeRate());
-        BigDecimal minimumIee = totalKwh.multiply(taxRate.ieeMinimumEuroPerMwh()).divide(ONE_THOUSAND, 12, RoundingMode.HALF_UP);
+    private TaxTotals calculateTaxes(LocalDate issueDate, EnergyTotals energy,
+                                     BigDecimal powerP1, BigDecimal powerP2, BigDecimal rental) throws IOException {
+        TaxRate taxRate = ratesProvider.taxRateFor(issueDate);
+        BigDecimal energyAndPower = energy.euro().add(powerP1).add(powerP2);
+        BigDecimal calculatedIee = energyAndPower.multiply(taxRate.ieeRate());
+        BigDecimal minimumIee = energy.kwh().multiply(taxRate.ieeMinimumEuroPerMwh())
+                .divide(ONE_THOUSAND, DIVISION_SCALE, RoundingMode.HALF_UP);
         BigDecimal iee = money(calculatedIee.max(minimumIee));
-
-        BigDecimal vatBase = energy.add(powerP1).add(powerP2).add(rental).add(iee);
-        BigDecimal vat = money(vatBase.multiply(taxRate.vatRate()));
-        BigDecimal total = energy.add(powerP1).add(powerP2).add(rental).add(iee).add(vat);
-
-        return new BillBreakdown(period, invoiceDate, days, totalKwh, energy, powerP1, powerP2,
-                rental, iee, taxRate.ieeRate(), vat, taxRate.vatRate(), total, List.copyOf(hourlyLines));
+        BigDecimal vat = money(energyAndPower.add(rental).add(iee).multiply(taxRate.vatRate()));
+        return new TaxTotals(iee, taxRate.ieeRate(), vat, taxRate.vatRate());
     }
 
     private static void validatePower(BigDecimal powerKw, String period) {
@@ -92,6 +110,12 @@ public final class BillCalculator {
     }
 
     static BigDecimal money(BigDecimal amount) {
-        return amount.setScale(2, RoundingMode.HALF_UP);
+        return amount.setScale(MONEY_SCALE, RoundingMode.HALF_UP);
+    }
+
+    private record EnergyTotals(BigDecimal kwh, BigDecimal euro, List<BillBreakdown.HourlyLine> hourlyLines) {
+    }
+
+    private record TaxTotals(BigDecimal iee, BigDecimal ieeRate, BigDecimal vat, BigDecimal vatRate) {
     }
 }

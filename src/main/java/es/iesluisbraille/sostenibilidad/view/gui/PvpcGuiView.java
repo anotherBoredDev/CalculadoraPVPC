@@ -1,5 +1,6 @@
 package es.iesluisbraille.sostenibilidad.view.gui;
 
+import es.iesluisbraille.sostenibilidad.model.PricingMode;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
@@ -20,13 +21,19 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 
+import java.time.Clock;
+import java.time.LocalDate;
+
 public final class PvpcGuiView {
+    private static final String REAL_MODE_LABEL = "Real (ESIOS)";
+    private static final String DEMO_MODE_LABEL = "Demo (ficticio)";
+
     private final TextField csvPathField = new TextField();
     private final TextField p1Field = new TextField();
     private final TextField p2Field = new TextField();
     private final CheckBox rentedCheck = new CheckBox("Contador alquilado");
     private final TextField rentalDailyField = new TextField();
-    private final TextField issueDateField = new TextField(java.time.LocalDate.now().toString());
+    private final TextField issueDateField = new TextField();
     private final ComboBox<String> modeBox = new ComboBox<>();
     private final Label statusLabel = new Label("Selecciona un CSV y completa los datos para calcular la estimación.");
     private final Label latestPriceLabel = new Label("Sin consultar.");
@@ -38,6 +45,18 @@ public final class PvpcGuiView {
     private final Button calculateButton = new Button("Calcular estimación");
     private final LineChart<String, Number> priceChart = createChart();
 
+    public PvpcGuiView() {
+        this(Clock.systemDefaultZone());
+    }
+
+    public PvpcGuiView(Clock clock) {
+        issueDateField.setText(LocalDate.now(clock).toString());
+    }
+
+    public PricingMode getSelectedPricingMode() {
+        return DEMO_MODE_LABEL.equals(modeBox.getValue()) ? PricingMode.DEMO_FICTICIO : PricingMode.REAL_ESIOS;
+    }
+
     public void show(Stage stage) {
         stage.setTitle("Estimador factura PVPC 2.0TD (Península)");
 
@@ -47,8 +66,8 @@ public final class PvpcGuiView {
         rentalDailyField.setPromptText("Ej. 0.02663");
         rentalDailyField.setDisable(true);
 
-        modeBox.getItems().addAll("Real (ESIOS)", "Demo (ficticio)");
-        modeBox.setValue("Real (ESIOS)");
+        modeBox.getItems().addAll(REAL_MODE_LABEL, DEMO_MODE_LABEL);
+        modeBox.setValue(REAL_MODE_LABEL);
 
         summaryArea.setEditable(false);
         summaryArea.setWrapText(true);

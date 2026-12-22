@@ -2,6 +2,7 @@ package es.iesluisbraille.sostenibilidad.infrastructure;
 
 import es.iesluisbraille.sostenibilidad.model.ConsumptionEntry;
 import es.iesluisbraille.sostenibilidad.model.BillingPeriod;
+import es.iesluisbraille.sostenibilidad.service.ConsumptionReader;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -14,7 +15,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-public final class CsvConsumptionReader {
+public final class CsvConsumptionReader implements ConsumptionReader {
+    @Override
     public List<ConsumptionEntry> read(Path path) throws IOException {
         if (path == null || !Files.isRegularFile(path) || !Files.isReadable(path)) {
             throw new IOException("No se puede leer el fichero CSV indicado: " + path);

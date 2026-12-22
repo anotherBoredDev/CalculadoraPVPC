@@ -7,13 +7,14 @@ import java.time.temporal.ChronoUnit;
 
 public record BillingPeriod(Instant startInclusive, Instant endExclusive) {
     public static final ZoneId ZONE = ZoneId.of("Europe/Madrid");
+    public static final long INTERVAL_SECONDS = 3600;
 
     public BillingPeriod {
         if (startInclusive == null || endExclusive == null || !startInclusive.isBefore(endExclusive)) {
             throw new IllegalArgumentException("El periodo de facturación debe tener un inicio anterior al fin.");
         }
-        if (startInclusive.getEpochSecond() % 3600 != 0 || startInclusive.getNano() != 0
-                || endExclusive.getEpochSecond() % 3600 != 0 || endExclusive.getNano() != 0) {
+        if (startInclusive.getEpochSecond() % INTERVAL_SECONDS != 0 || startInclusive.getNano() != 0
+                || endExclusive.getEpochSecond() % INTERVAL_SECONDS != 0 || endExclusive.getNano() != 0) {
             throw new IllegalArgumentException("El periodo debe comenzar y terminar en límites de hora exactos.");
         }
         long intervals = ChronoUnit.HOURS.between(startInclusive, endExclusive);
